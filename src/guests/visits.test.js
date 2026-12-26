@@ -18,7 +18,7 @@ test("page heading lines", () => {
 test("extending", () => {
   const c = v.dateChange(visit(), "2026-12-24", "2027-01-01", [visit()], T);
   assert.equal(c.title, "Let Anna and Tom stay until Friday 1 January?");
-  assert.deepEqual(c.lines, ["2 nights longer. Le Pavillon is free.", "They keep the same door codes, which will work until midnight on Friday. The guide stays open until then too."]);
+  assert.deepEqual(c.lines, ["2 nights longer. Le Pavillon is free.", "They keep the same door codes, which will work until midnight on Friday.", "The guide stays open until two days after they leave."]);
   assert.equal(c.keep, "Keep Wednesday");
 });
 test("shortening, unchanged and impossible dates", () => {

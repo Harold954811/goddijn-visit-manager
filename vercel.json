@@ -1,4 +1,5 @@
 {
   "buildCommand": "vite build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "functions": { "api/*.js": { "maxDuration": 60 } }
 }

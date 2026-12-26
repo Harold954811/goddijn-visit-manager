@@ -1,18 +1,15 @@
 # Goddijn Visit Manager
 
-Self-service internal tool: sign in with your Goddijn Microsoft account, pick a
-house, a guest, and dates, and it creates a guest visit — no manual steps
-needed from anyone else.
+Who is at the houses, who is coming, and who always has access. Sign in with a
+Goddijn Microsoft account to plan a visit, change its dates, open or close the
+house guide, or end access.
 
-On submit it:
-1. Creates a row in the `gd_visits` Directus collection (source of truth,
-   shared with the goddijn.net guest guide's visit-based access).
-2. Adds the guest's email to the guest guide's Cloudflare Access allow-list.
-3. Emails the guest via Resend, sent through `stay@goddijn.net` but with the
-   From display name and Reply-To set to whoever created the visit, so it
-   reads as genuinely from them.
-4. Leaves a stub for a future 2N Access Commander door-code call (currently
-   a no-op — see `memory://projects/unified-guest-access-2n-cloudflare`).
+- **Visits** are rows in the `gd_visits` Directus collection, one per guest.
+- **Door codes** are visitors in 2N Access Commander (`lib/2n.js`).
+- **The guide** on www.goddijn.net opens for an address on a Cloudflare Access
+  policy (`lib/cloudflare.js`) that has a live visit.
+- **Emails** go through Resend from `stay@goddijn.net`, in the name of whoever
+  is signed in, with the wordings kept in Directus (`lib/email.js`).
 
 ## Stack
 
@@ -33,6 +30,14 @@ details.
 | `DIRECTUS_VISIT_MANAGER_TOKEN` | `api/create-visit.js` | create+read+update on `gd_visits` only |
 | `CLOUDFLARE_ACCESS_TOKEN` | `api/create-visit.js` | Access: Apps and Policies edit |
 | `RESEND_API_KEY` | `api/create-visit.js` | sending access on `goddijn.net` |
+| `AC_API_URL`, `AC_API_TOKEN` | `lib/2n.js` | 2N Access Commander |
+
+## Tests and preview
+
+`npm test` runs the real files in `api/` against invented guests and stand-ins
+for every outside service (`preview/world.js`). `node preview/build.mjs` puts
+the whole app on the same stand-ins in one file,
+`preview/dist/guests-preview.html`. Neither can reach a real door or inbox.
 
 ## Local dev
 

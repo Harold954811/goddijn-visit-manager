@@ -15,6 +15,8 @@ export const addDays = (iso, n) => new Date(at(iso).getTime() + n * DAY).toISOSt
 export const daysBetween = (a, b) => Math.round((at(b) - at(a)) / DAY);
 export const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "") && !Number.isNaN(at(v).getTime());
 
+export const isEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((v || "").trim());
+
 export const weekday = (iso) => fmt(iso, { weekday: "long" });
 const monthOf = (iso) => fmt(iso, { month: "long" });
 const dayOf = (iso) => fmt(iso, { day: "numeric" });
@@ -66,7 +68,7 @@ export function visitState(visit, today) {
 export function whereAndWhen(visit, today) {
   const state = visitState(visit, today);
   const place = visit.place ? `${visit.place}. ` : "";
-  if (state === "always") return "Always has access.";
+  if (state === "always") return `Always has access to ${visit.houseName ? `the guide of ${visit.houseName}` : "the guide of every house"}.`;
   if (state === "ended") return `${place}Access has ended.`;
   if (state === "arriving") return `${place}Arriving ${nearDay(visit.start, today) === "tomorrow" ? "tomorrow" : `on ${longDate(visit.start)}`}.`;
   if (visit.end === today) return `${place}${visit.start === today ? "Here for the day" : "Leaving today"}.`;
@@ -84,10 +86,48 @@ export function lengthOfStay(visit, today) {
   return left > 0 ? `${nights(total)}, ${left} still to come` : `${nights(total)}, leaving today`;
 }
 
-/** Everyone else in the same house on any night of the proposed stay. */
+/** Everyone else staying in the same house on any night. Day visitors don't take up a house. */
 export function overlapping(visit, start, end, visits) {
-  return visits.filter((v) => v.id !== visit.id && v.house === visit.house && v.end && activeGuests(v).length &&
+  if (visit.day) return [];
+  return visits.filter((v) => v.id !== visit.id && v.house === visit.house && v.end && !v.day && activeGuests(v).length &&
     (v.start === v.end || start === end ? v.start <= end && start <= v.end : v.start < end && start < v.end));
+}
+/** "James and Kate Reed are also at Parfumeur on some of these days." */
+export function alsoThere(others, houseName) {
+  const are = others.length > 1 || activeGuests(others[0]).length > 1 ? "are" : "is";
+  return `${others.map((v) => fullNames(activeGuests(v))).join(", ")} ${are} also at ${houseName} on some of these days.`;
+}
+
+/** The two lines under "When" in the list, short enough to compare at a glance. */
+export function whenInList(visit, today) {
+  const state = visitState(visit, today);
+  if (state === "always") return ["No end date", ""];
+  const year = state === "ended" && visit.end.slice(0, 4) !== today.slice(0, 4) ? ` ${visit.end.slice(0, 4)}` : "";
+  const days = shortRange(visit.start, visit.end) + year;
+  if (state === "ended") return [days, visit.end >= today ? "Ended early" : ""];
+  if (state === "arriving") {
+    const n = daysBetween(visit.start, visit.end);
+    const wait = daysBetween(today, visit.start);
+    return [`${wait < 7 ? capital(nearDay(visit.start, today)) : `In ${wait} days`}${n ? `, for ${nights(n)}` : ", for the day"}`, days];
+  }
+  if (visit.end === today) return [visit.start === today ? "Today only" : "Leaves today", days];
+  return [`Until ${nearDay(visit.end, today)}`, days];
+}
+/** "24 to 30 December" */
+export function shortRange(start, end) {
+  if (start === end) return dayMonth(start);
+  return `${monthOf(start) === monthOf(end) ? dayOf(start) : dayMonth(start)} to ${dayMonth(end)}`;
+}
+const capital = (text) => text[0].toUpperCase() + text.slice(1);
+
+const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
+/** "Two houses in use today. The next arrival is on Saturday 2 January." */
+export function summary(visits, today) {
+  const n = new Set(visits.filter((v) => visitState(v, today) === "here").map((v) => (v.day ? `day ${v.houseName}` : v.house))).size;
+  const next = visits.filter((v) => visitState(v, today) === "arriving").map((v) => v.start).sort()[0];
+  const use = `${COUNT[n] || n} ${n === 1 ? "house" : "houses"} in use today.`;
+  if (!next) return `${use} No arrivals planned.`;
+  return `${use} The next arrival is ${nearDay(next, today) === "tomorrow" ? "tomorrow" : `on ${longDate(next)}`}.`;
 }
 
 /** The question asked before dates change, and what follows from saying yes. */
@@ -113,11 +153,12 @@ export function dateChange(visit, start, end, visits, today) {
   const code = guests.length > 1 ? "door codes" : "door code";
   const hasCodes = guests.some((g) => g.code);
   const from = start > today ? `from ${longDate(start)} at 05:00 ` : "";
-  const lines = [others.length ? length : `${length} ${visit.houseName} is free.`];
-  if (hasCodes) lines.push(`${they} the same ${code}, which will work ${from}${untilMidnight(end, today)}.${visit.guide ? " The guide stays open until then too." : ""}`);
+  const lines = [others.length || visit.day ? length : `${length} ${visit.houseName} is free.`];
+  if (hasCodes) lines.push(`${they} the same ${code}, which will work ${from}${untilMidnight(end, today)}.`);
+  if (visit.guide) lines.push(`The guide stays open until two days after ${guests.length > 1 ? "they leave" : `${who} leaves`}.`);
   return {
     ok: true, title: question, lines,
-    warning: others.length ? `${others.map((v) => fullNames(activeGuests(v))).join(", ")} ${others.length > 1 || activeGuests(others[0]).length > 1 ? "are" : "is"} also at ${visit.houseName} on some of these days.` : null,
+    warning: others.length ? alsoThere(others, visit.houseName) : null,
     keep: start !== visit.start ? "Keep the old dates" : `Keep ${nearDay(visit.end, today) === "today" ? "today" : nearDay(visit.end, today)}`,
   };
 }

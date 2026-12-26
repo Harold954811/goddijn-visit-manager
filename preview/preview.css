@@ -1,5 +1,6 @@
-body { margin: 0; }
-@media (max-width: 640px) { .p-note { font-size: 13px !important; padding-inline: 12px !important; column-gap: 10px !important; } }
-.p-note { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; padding: 8px 20px; background: #16201b; color: #fff; font-size: 14px; }
-.g-app .p-note button { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.g-app .p-note :focus-visible { outline-color: #fff; }
+.p-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 22px; padding: 6px 16px; background: #16201b; color: #fff; font: 14px/1.4 system-ui, -apple-system, sans-serif; }
+.p-note button { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.p-note :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.p-mail { display: grid; gap: 12px; max-height: 60vh; overflow: auto; padding: 16px; background: #d5dcd8; color: #16201b; font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+.p-mail > * { box-sizing: border-box; width: 100%; max-width: 640px; margin: 0 auto; } .p-mail article { padding: 20px 24px; background: #fff; overflow-wrap: break-word; } .p-mail small { display: block; color: #55625b; }
+@media (max-width: 640px) { .p-note { font-size: 13px; column-gap: 16px; } }

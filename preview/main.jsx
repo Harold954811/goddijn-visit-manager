@@ -1,46 +1,59 @@
-// Private preview: the real Guests screens on invented guests, kept in memory.
-// It has no network code at all, so nothing here can reach a door, an inbox or
-// the live list. Never part of the app build.
+// Private preview: the real app and the real files in api/, on the stand-in
+// world in world.js. The browser's own network is replaced before anything
+// starts, so nothing here can reach a door, an inbox or a real visit.
+// Never part of the app build.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import GuestPage from "../src/guests/GuestPage.jsx";
-import GuestList from "../src/guests/GuestList.jsx";
-import { addDays, todayISO } from "../src/guests/visits.js";
+import App from "../src/App.jsx";
+import { createWorld, run } from "./world.js";
 import "../src/guests/guests.css";
 import "./preview.css";
 
-const today = todayISO();
-const day = (n) => addDays(today, n);
-const guest = (id, name, code) => ({ id, name, email: `${name.split(" ")[0].toLowerCase()}@example.com`, code });
-const START = [
-  { id: "visser", house: "Pavillon", houseName: "Le Pavillon", place: "Le Pavillon, Mougins", start: day(-2), end: day(4), guide: true, guests: [guest(1, "Anna Visser", "482107"), guest(2, "Tom Visser", "615390")] },
-  { id: "martin", house: "Amsterdam", houseName: "Amsterdam", place: "Amsterdam", start: today, end: today, guide: false, guests: [guest(3, "Claire Martin", "930518")] },
-  { id: "reed", house: "Pavillon", houseName: "Le Pavillon", place: "Le Pavillon, Mougins", start: day(7), end: day(14), guide: true, guests: [guest(4, "James Reed", "175264"), guest(5, "Kate Reed", "308946")] },
-  { id: "laurent", guide: true, guests: [guest(6, "Sophie Laurent", null)] },
-];
-const pause = () => new Promise((r) => setTimeout(r, 450));
+const API = Object.fromEntries(Object.entries(import.meta.glob("../api/*.js", { eager: true, import: "default" }))
+  .map(([file, handler]) => [file.slice("../api/".length, -".js".length), handler]));
+let world = createWorld();
+let doorsDown = false;
+const doorsFail = (call) => doorsDown && call.service === "doors";
+world.fail = doorsFail;
+
+window.fetch = async (address, options = {}) => {
+  if (!String(address).startsWith("/api/")) return world.fetch(address, options);
+  await new Promise((r) => setTimeout(r, 250));
+  const { status, body } = await run(API[address.slice("/api/".length)], options.method || "GET", options.body ? JSON.parse(options.body) : undefined);
+  return new Response(JSON.stringify(body), { status });
+};
+window.crypto.randomUUID ||= () => "00000000-0000-4000-8000-" + String(Date.now()).slice(-12);
+window.world = () => world; // for the checks
+
+// Some viewers show this file without a web address of its own.
+for (const name of ["pushState", "replaceState"]) {
+  const real = window.history[name].bind(window.history);
+  window.history[name] = (...args) => { try { real(...args); } catch { /* no address to change */ } };
+}
 
 function Preview() {
-  const [visits, setVisits] = useState(START);
-  const [openId, setOpenId] = useState("visser");
   const [round, setRound] = useState(0);
-  const update = async (visit, change) => { await pause(); setVisits((all) => all.map((v) => (v.id === visit.id ? { ...v, ...change(v) } : v))); };
-  const actions = {
-    changeDates: (visit, { start, end }) => update(visit, () => ({ start, end })),
-    setGuide: (visit, guide) => update(visit, () => ({ guide })),
-    endAccess: (visit, ids, save) => update(visit, (v) => ({ guests: v.guests.map((g) => (ids.includes(g.id) ? { ...g, ended: true, codeSaved: save } : g)) })),
-  };
-  const go = (id) => { setOpenId(id); window.scrollTo(0, 0); };
-  const visit = visits.find((v) => v.id === openId);
+  const [down, setDown] = useState(false);
+  const [mail, setMail] = useState(null);
+  const restart = () => { world = createWorld(); world.fail = doorsFail; window.history.replaceState(null, "", window.location.pathname); setMail(null); setRound(round + 1); };
   return (
-    <div className="g-app">
-      <div className="p-note"><span>Preview: invented guests, nothing is sent.</span>
-        <button type="button" onClick={() => { setVisits(START); setRound(round + 1); go("visser"); }}>Start again</button></div>
-      <div className="g-top">Goddijn</div>
-      {visit
-        ? <GuestPage key={`${visit.id}-${round}`} visit={visit} visits={visits} today={today} actions={actions} onBack={() => go(null)} />
-        : <GuestList visits={visits} today={today} onOpen={go} />}
-    </div>
+    <>
+      <div className="p-note">
+        <span>Preview with invented guests. Nothing is sent.</span>
+        <button type="button" onClick={() => setMail(mail ? null : [...world.sent].reverse())}>{mail ? "Hide emails" : "See emails"}</button>
+        <button type="button" aria-pressed={down} onClick={() => { doorsDown = !down; setDown(!down); }}>{down ? "Door system: down" : "Door system: working"}</button>
+        <button type="button" onClick={restart}>Start again</button>
+      </div>
+      {mail && (
+        <div className="p-mail">
+          {!mail.length && <p>No emails yet. Plan a visit or change someone's dates, and look here again.</p>}
+          {mail.map((m, i) => (
+            <article key={i}><strong>{m.subject}</strong><small>To {m.to[0]}, copy to Harold and Corinne</small><div dangerouslySetInnerHTML={{ __html: m.html }} /></article>
+          ))}
+        </div>
+      )}
+      <App key={round} />
+    </>
   );
 }
 createRoot(document.getElementById("root")).render(<Preview />);

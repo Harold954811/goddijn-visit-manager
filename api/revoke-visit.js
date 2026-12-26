@@ -1,194 +1,60 @@
-// Revokes visit access. Soft revoke: sets status=Revoked on the gd_visits
-// row (no delete — the scoped token has no delete permission by design,
-// and a kept row is a better audit trail).
+// Ends access now, for the gd_visits rows in `ids`: { ids, saveCodes }.
 //
-// Supports two modes:
-//  - { id } — revoke a single visit
-//  - { visitGroupId } — revoke all visits sharing that group ID (family visit)
-//
-// For each revoked visit: sets status=Revoked, deletes the 2N visitor
-// (revoking their PIN), removes the guest's email from Cloudflare's guest
-// allow-list only if no other active visit with website_access needs it,
-// and force-revokes any live Cloudflare session for that email.
+// The door comes first. A row only becomes Revoked once its code has stopped,
+// so the app never shows someone as gone while their code still opens a door.
+// If 2N fails, the guide is closed anyway and the answer says whose code still
+// works. Rows are kept, never deleted: they are the record of who had access.
 
-import { verifyCaller, isAuthorizedCreator } from "../lib/auth.js";
-import { removeFromCloudflareAllowlist, revokeCloudflareSession } from "../lib/cloudflare.js";
-import { deleteVisitor, revokeVisitorAccess } from "../lib/2n.js";
+import { endpoint, Problem, readIds } from "../lib/http.js";
+import { getHouses, listVisits, updateVisit } from "../lib/directus.js";
+import { deleteVisitor, keepCode } from "../lib/2n.js";
+import { closeGuide } from "../lib/guide.js";
 
-const DIRECTUS = "https://cms.goddijn.net";
+export default endpoint(["POST"], async (req) => {
+  const ids = readIds(req.body?.ids);
+  const save = req.body.saveCodes !== false;
+  const houses = await getHouses();
+  const rows = (await listVisits(`&filter[id][_in]=${ids.join(",")}`)).filter((r) => r.status !== "Revoked");
+  const stillWorking = [];
+  const notSaved = [];
+  let guideClosed = false;
 
-// Fetch the house → 2N group mapping from Directus (same pattern as create-visit).
-let housesCache = { map: null, fetchedAt: 0 };
-const HOUSES_TTL_MS = 5 * 60 * 1000;
-
-async function fetchHousesMap() {
-  const now = Date.now();
-  if (housesCache.map && now - housesCache.fetchedAt < HOUSES_TTL_MS) return housesCache.map;
-  try {
-    const res = await fetch(
-      `${DIRECTUS}/items/gd_houses?limit=-1&fields=house,two_n_group_id,location,domain`,
-      { headers: { Authorization: `Bearer ${process.env.DIRECTUS_VISIT_MANAGER_TOKEN}` } }
-    );
-    if (!res.ok) return housesCache.map || new Map();
-    const { data } = await res.json();
-    const map = new Map();
-    for (const row of data || []) {
-      map.set(row.house, { twoNGroupId: row.two_n_group_id || null, propertyName: row.domain || row.location || row.house });
+  for (const row of rows) {
+    const change = { status: "Revoked" };
+    let stopped = true;
+    if (row.ac_visitor_id) {
+      try {
+        await deleteVisitor(row.ac_visitor_id);
+        const kept = save && await file(row, houses.get(row.house)?.twoNGroupId);
+        if (save && !kept) notSaved.push(row.guest_name);
+        change.ac_visitor_id = kept ? kept.visitorId : null;
+        if (!kept) change.door_code = null;
+      } catch (err) {
+        console.error(`2N could not stop the code of visit ${row.id}:`, err);
+        stopped = false;
+        guideClosed ||= row.website_access !== false;
+        stillWorking.push(row.guest_name);
+      }
     }
-    housesCache = { map, fetchedAt: now };
-    return map;
-  } catch {
-    return housesCache.map || new Map();
+    await updateVisit(row.id, stopped ? change : { website_access: false });
+    // A revoked visit already shows nothing on goddijn.net; this also ends the
+    // sign-in. When the door failed it is the only thing that closes the guide.
+    await closeGuide(row.guest_email.toLowerCase(), [row.id]).catch((err) => {
+      console.error("Closing the guide failed:", err);
+    });
   }
-}
 
-async function revokeOneVisit(id, token, delete2NVisitor = false) {
-  // Read the visit row
-  const getRes = await fetch(
-    `${DIRECTUS}/items/gd_visits/${encodeURIComponent(id)}?fields=id,guest_name,guest_email,status,ac_visitor_id,website_access,house,door_code`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (!getRes.ok) {
-    const body = await getRes.text();
-    throw new Error(`Directus read failed (${getRes.status}): ${body.slice(0, 300)}`);
+  if (stillWorking.length) {
+    const names = stillWorking.join(" and ");
+    throw new Problem(502, `The door system didn't answer, so the code of ${names} still works. Try again in a minute, or remove ${stillWorking.length > 1 ? "them" : "it"} in 2N.${guideClosed ? " The guide is closed." : ""}`);
   }
-  const { data: visit } = await getRes.json();
-  if (!visit) return null; // not found — skip
+  return { ok: true, notSaved, byHand: rows.filter((r) => r.door_code && !r.ac_visitor_id).map((r) => r.guest_name) };
+});
 
-  // Already revoked — skip
-  if (visit.status === "Revoked") return visit;
-
-  // Set status=Revoked
-  const patchRes = await fetch(`${DIRECTUS}/items/gd_visits/${encodeURIComponent(id)}`, {
-    method: "PATCH",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ status: "Revoked" }),
+async function file(row, groupId) {
+  if (!groupId || !row.door_code) return null;
+  return keepCode({ name: row.guest_name, email: row.guest_email, groupId, pin: row.door_code }).catch((err) => {
+    console.error("The code stopped but is not kept on file:", err);
+    return null;
   });
-  if (!patchRes.ok) {
-    const body = await patchRes.text();
-    throw new Error(`Directus revoke failed (${patchRes.status}): ${body.slice(0, 300)}`);
-  }
-
-  // Handle the 2N visitor: delete entirely, or revoke access (delete + recreate
-  // with same PIN but a past time window) so the PIN can't open doors but stays
-  // on file for quick re-extension. If 2N fails, the visit is still revoked in
-  // Directus and Cloudflare, but we surface the error to the user.
-  let twoNError = null;
-  if (visit.ac_visitor_id) {
-    try {
-      if (delete2NVisitor) {
-        await deleteVisitor(visit.ac_visitor_id);
-      } else {
-        // Look up the 2N group for this house
-        const housesMap = await fetchHousesMap();
-        const houseData = housesMap.get(visit.house);
-        const twoNGroupId = houseData?.twoNGroupId || null;
-
-        const result = await revokeVisitorAccess(
-          visit.ac_visitor_id,
-          visit.door_code, // reuse the same PIN
-          visit.guest_name,
-          visit.guest_email,
-          twoNGroupId,
-          null // group name not critical for recreate
-        );
-
-        // Update the gd_visits row with the new 2N visitor ID
-        if (result?.visitorId) {
-          await fetch(`${DIRECTUS}/items/gd_visits/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({ ac_visitor_id: result.visitorId }),
-          });
-        }
-      }
-    } catch (err) {
-      console.error("2N visitor handling failed:", err);
-      twoNError = err.message;
-    }
-  }
-
-  // Remove from Cloudflare allow-list only if no other active visit
-  // with website_access=true exists for this email
-  const otherRes = await fetch(
-    `${DIRECTUS}/items/gd_visits?fields=id` +
-      `&filter[guest_email][_eq]=${encodeURIComponent(visit.guest_email)}` +
-      `&filter[status][_nin]=Revoked,Expired&filter[id][_neq]=${encodeURIComponent(id)}&limit=1`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  if (otherRes.ok) {
-    const otherBody = await otherRes.json();
-    if (!otherBody.data || otherBody.data.length === 0) {
-      await removeFromCloudflareAllowlist(visit.guest_email);
-    }
-  }
-
-  // Always revoke the live Cloudflare session (forces fresh login)
-  await revokeCloudflareSession(visit.guest_email);
-
-  // Return the 2N error if any, so the caller can surface it to the user
-  visit._twoNError = twoNError;
-  return visit;
-}
-
-export default async function handler(req, res) {
-  if (req.method !== "POST") {
-    res.status(405).json({ error: "Method not allowed" });
-    return;
-  }
-
-  const creator = await verifyCaller(req.headers.authorization);
-  if (!creator) {
-    res.status(401).json({ error: "Not signed in" });
-    return;
-  }
-  if (!(await isAuthorizedCreator(creator.email))) {
-    res.status(403).json({ error: "Not authorized to revoke visits" });
-    return;
-  }
-
-  const { id, visitGroupId } = req.body || {};
-  const delete2N = req.body.deleteVisitor === true;
-  const token = process.env.DIRECTUS_VISIT_MANAGER_TOKEN;
-
-  try {
-    if (visitGroupId) {
-      // Group revoke: find all visits in the group and revoke each
-      const groupRes = await fetch(
-        `${DIRECTUS}/items/gd_visits?fields=id,status` +
-          `&filter[visit_group_id][_eq]=${encodeURIComponent(visitGroupId)}&limit=-1`,
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-      if (!groupRes.ok) {
-        const body = await groupRes.text();
-        throw new Error(`Directus group query failed (${groupRes.status}): ${body.slice(0, 300)}`);
-      }
-      const { data: groupVisits } = await groupRes.json();
-      const toRevoke = (groupVisits || []).filter((v) => v.status !== "Revoked");
-
-      for (const v of toRevoke) {
-        await revokeOneVisit(v.id, token, !!delete2N);
-      }
-      res.status(200).json({ ok: true, revoked: toRevoke.length });
-    } else if (id !== undefined && id !== null && id !== "") {
-      const visit = await revokeOneVisit(id, token, !!delete2N);
-      if (!visit) {
-        res.status(404).json({ error: "Visit not found" });
-        return;
-      }
-      res.status(200).json({ ok: true, revoked: 1, twoNError: visit._twoNError || null });
-    } else {
-      res.status(400).json({ error: "Missing visit id or visit group id" });
-      return;
-    }
-  } catch (err) {
-    console.error("revoke-visit failed:", err);
-    res.status(502).json({ error: err.message || "Something went wrong" });
-  }
 }
