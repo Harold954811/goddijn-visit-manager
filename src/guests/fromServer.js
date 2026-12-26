@@ -40,7 +40,7 @@ export function buildVisits(rows, people, houses) {
   });
 
   const names = new Map();
-  for (const r of rows) if (r.guest_name) names.set(low(r.guest_email), r.guest_name);
+  for (const r of [...rows].sort((x, y) => x.id - y.id)) if (r.guest_name) names.set(low(r.guest_email), r.guest_name); // newest wins
   const always = people.map((p) => {
     const row = rows.find((r) => r.visit_type === "Standing access" && !over(r) && low(r.guest_email) === low(p.email));
     const house = row && houses.find((h) => h.house === row.house);

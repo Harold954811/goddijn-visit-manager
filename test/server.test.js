@@ -9,6 +9,7 @@ import update from "../api/update-visit.js";
 import revoke from "../api/revoke-visit.js";
 import access from "../api/website-access.js";
 import list from "../api/list-visits.js";
+import { buildVisits } from "../src/guests/fromServer.js";
 
 Object.assign(process.env, ENV);
 console.error = () => {}; // failures below are provoked on purpose
@@ -202,4 +203,11 @@ test("lasting access: the family's Microsoft sign-in rule survives adding and en
   assert.ok(microsoft() && !emails(STANDING).includes("lotte@example.com")); assert.equal(w.visits.at(-1).status, "Revoked");
   assert.equal(w.policies[STANDING].session_duration, "720h");
   assert.equal((await run(access, "DELETE", { email: "corinne@goddijn.net" })).status, 400); assert.ok(emails(STANDING).includes("corinne@goddijn.net"));
+});
+
+test("someone who always has access is called what their newest visit says, in any order", () => {
+  const rows = [1, 2, 3].map((id) => ({ id, guest_name: `Name ${id}`, guest_email: "Sophie@example.com", house: "Rome", start_date: day(-9), end_date: day(-8), status: "Active" }));
+  for (const order of [rows, [...rows].reverse(), [rows[2], rows[0], rows[1]]]) {
+    assert.equal(buildVisits(order, [{ email: "sophie@example.com", allHouses: true }], []).find((v) => v.always).guests[0].name, "Name 3");
+  }
 });
