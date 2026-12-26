@@ -1,0 +1,5 @@
+body { margin: 0; }
+@media (max-width: 640px) { .p-note { font-size: 13px !important; padding-inline: 12px !important; column-gap: 10px !important; } }
+.p-note { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 16px; padding: 8px 20px; background: #16201b; color: #fff; font-size: 14px; }
+.g-app .p-note button { font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.g-app .p-note :focus-visible { outline-color: #fff; }
