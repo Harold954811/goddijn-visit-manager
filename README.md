@@ -19,6 +19,8 @@ React + Vite, deployed on Vercel. Supabase is used **only** for Microsoft
 `memory://facts/goddijn-entra-id-tenant` for the Entra app registration
 details.
 
+The **Apps** menu, top right (`src/apps-menu.js`), is the same file in all our apps. Change it in `Goddijn-net-launchpad` (`public/apps-menu.js`) and copy it here; the list of apps is `public/apps.json` there.
+
 ## Environment variables
 
 | Name | Used by | Notes |

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabaseClient";
+import "./apps-menu.js";
 import { api } from "./api.js";
 import GuestList from "./guests/GuestList.jsx";
 import GuestPage from "./guests/GuestPage.jsx";
@@ -7,10 +8,21 @@ import NewVisit from "./guests/NewVisit.jsx";
 import { buildVisits } from "./guests/fromServer.js";
 import { fullNames, todayISO } from "./guests/visits.js";
 
+const signInWithMicrosoft = () => supabase.auth.signInWithOAuth({ provider: "azure", options: { scopes: "email openid profile" } });
+
 export default function App() {
   const [session, setSession] = useState(undefined); // undefined while we look
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    supabase.auth.getSession().then(({ data }) => {
+      // Opened from the Apps menu (?sso=1): straight to Microsoft, no button to
+      // press first. The address it returns to has no ?sso, so a failed sign-in
+      // ends on the normal screen instead of going round.
+      if (!data.session && new URLSearchParams(window.location.search).has("sso")) {
+        signInWithMicrosoft().then(({ error }) => { if (error) setSession(null); });
+        return;
+      }
+      setSession(data.session);
+    });
     const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
     return () => data.subscription.unsubscribe();
   }, []);
@@ -28,8 +40,8 @@ function Shell({ signedIn, children }) {
         <span className="g-logo">Goddijn</span>
         {signedIn && (
           <nav>
-            <a href="https://www.goddijn.net">Apps</a>
             <button type="button" onClick={() => supabase.auth.signOut()}>Sign out</button>
+            <goddijn-apps current="guests" />
           </nav>
         )}
       </header>
@@ -42,7 +54,7 @@ function SignIn() {
   const [error, setError] = useState(null);
   async function signIn() {
     setError(null);
-    const { error: failed } = await supabase.auth.signInWithOAuth({ provider: "azure", options: { scopes: "email openid profile" } });
+    const { error: failed } = await signInWithMicrosoft();
     if (failed) setError(failed.message);
   }
   return (

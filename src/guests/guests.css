@@ -18,6 +18,7 @@ body { margin: 0; }
 .g-top nav { display: flex; gap: 32px; font-weight: 500; }
 .g-app .g-top nav > * { display: inline-flex; align-items: center; min-height: 44px; color: inherit; text-decoration: none; font-weight: 500; }
 .g-top nav > :hover { text-decoration: underline; text-underline-offset: 3px; }
+.g-app .g-top nav > goddijn-apps { text-decoration: none; } /* its own colours are already these */
 .g-bar { padding: 12px 64px; background: var(--frost); color: var(--amber); font-weight: 600; text-align: center; }
 .g-loading { max-width: 1440px; margin: 0 auto !important; padding: 16px 64px; color: var(--lichen); }
 .g-signin { display: grid; justify-items: start; gap: 24px; max-width: 1440px; margin: 0 auto; padding: 16px 64px; }
