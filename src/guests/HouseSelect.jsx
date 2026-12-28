@@ -1,11 +1,9 @@
 import { estates, stayingAt } from "../houses.js";
+import Picker from "./Picker.jsx";
 
-export default function HouseSelect({ houses, day, value, onChange, ...rest }) {
-  const options = day ? estates(houses) : houses.map(stayingAt);
-  return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} {...rest}>
-      <option value="" disabled>Choose a house</option>
-      {options.map((h) => <option key={h.house} value={h.house}>{h.place}</option>)}
-    </select>
-  );
+export default function HouseSelect({ houses, day, ...rest }) {
+  const options = (day ? estates(houses) : houses.map(stayingAt)).map((h) => ({
+    value: h.house, name: h.name, note: h.location === h.name ? "" : h.location, label: h.place,
+  }));
+  return <Picker options={options} placeholder="Choose a house" {...rest} />;
 }

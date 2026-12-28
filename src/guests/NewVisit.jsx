@@ -8,6 +8,7 @@ import { buildPeople } from "./fromServer.js";
 import HouseSelect from "./HouseSelect.jsx";
 import Invited from "./Invited.jsx";
 import NameField from "./NameField.jsx";
+import Picker from "./Picker.jsx";
 import { Switch } from "./Question.jsx";
 import { addDays, alsoThere, daysBetween, firstName, isDate, isEmail, nights, overlapping } from "./visits.js";
 
@@ -247,11 +248,8 @@ function EmailPreview({ house, day, start, end, guests, guide, templates, templa
         {message && plan && plan.kind !== "keeps" && <p className="g-soft">The door code is made when you send.</p>}
         {wordings.length > 1 && (choosing
           ? (
-            <label className="g-wording">Wording
-              <select value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
-                <option value="">The usual one</option>
-                {wordings.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-              </select>
+            <label className="g-wording"><span id="wording">Wording</span>
+              <Picker value={templateId} onChange={setTemplateId} aria-labelledby="wording" options={[{ value: "", name: "The usual one" }, ...wordings.map((t) => ({ value: t.id, name: t.name }))]} />
             </label>
           )
           : <button type="button" className="g-link" onClick={() => setChoosing(true)}>Choose other wording</button>)}

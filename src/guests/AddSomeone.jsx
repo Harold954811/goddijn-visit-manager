@@ -24,7 +24,7 @@ export default function AddSomeone({ houses, people, onAdd, onClose }) {
       <div className="g-fields">
         <label>Name<NameField value={name} people={people} onChange={setName} onPick={(p) => { setName(p.name); setEmail(p.email); }} /></label>
         <label>Email<input type="email" autoComplete="off" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <label className="g-wide">Which guide<HouseSelect houses={houses} value={house} onChange={setHouse} /></label>
+        <label className="g-wide"><span id="which-guide">Which guide</span><HouseSelect houses={houses} value={house} onChange={setHouse} aria-labelledby="which-guide" /></label>
       </div>
       <div className="g-lines">
         <p>They can sign in to goddijn.net with this email address until you end it. They don't get a door code.</p>
